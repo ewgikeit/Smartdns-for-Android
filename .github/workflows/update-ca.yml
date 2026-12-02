@@ -10,7 +10,9 @@ permissions:
   contents: write
 
 concurrency:
-  group: update-ca
+  # 与 update-kernel 共用同一个组：两者都会改 module.prop 并 push，
+  # 并发跑会互相顶掉（non-fast-forward），串行化最省事。
+  group: auto-update
   cancel-in-progress: false
 
 jobs:
@@ -35,12 +37,21 @@ jobs:
             || { echo '::error::证书包缺少单证书文件'; exit 1; }
 
       - name: 提交变更
+        id: commit
         run: |
           set -euo pipefail
           if git diff --quiet -- binary/ca-certificates.zip binary/CA_VERSION; then
             echo '根证书库无变化，跳过提交'
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
+
+          # 自动更新也要走一次正式发布：补丁位 +1、versionCode +1，
+          # 提交后打 tag 触发 Build & Release，模块内的更新检查才能看到。
+          newver=$(awk -F'[= ]' '/^version=/ { split($2,a,"."); print a[1]"."a[2]"."(a[3]+1) }' module.prop)
+          [ -n "$newver" ] || { echo '::error::无法解析 module.prop 的 version'; exit 1; }
+          awk -v nv="$newver" '/^version=/ { sub(/^version=[0-9.]+/, "version=" nv) } { print }' module.prop > module.prop.new
+          mv -f module.prop.new module.prop
 
           vc=$(grep '^versionCode=' module.prop | cut -d= -f2)
           sed -i "s/^versionCode=.*/versionCode=$((vc + 1))/" module.prop
@@ -51,3 +62,13 @@ jobs:
           git add binary/ca-certificates.zip binary/CA_VERSION module.prop
           git commit -m "chore: 更新根证书库（Mozilla ${stamp}）"
           git push
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+          echo "newver=${newver}" >> "$GITHUB_OUTPUT"
+
+      - name: 打标签触发打包
+        if: steps.commit.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          tag="v${{ steps.commit.outputs.newver }}"
+          git tag -a "$tag" -m "chore: 根证书库自动更新（$(cat binary/CA_VERSION)）"
+          git push origin "$tag"

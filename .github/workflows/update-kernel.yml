@@ -10,7 +10,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: update-kernel
+  # 与 update-ca 共用同一个组：两者都会改 module.prop 并 push。
+  group: auto-update
   cancel-in-progress: false
 
 jobs:
@@ -83,6 +84,7 @@ jobs:
           [ "$arm64_m" = "b700" ] || { echo '::error::binary/arm64 架构校验失败'; exit 1; }
 
       - name: 更新版本记录并提交
+        id: commit
         if: steps.up.outputs.changed == 'true'
         run: |
           set -euo pipefail
@@ -95,6 +97,13 @@ jobs:
           vc=$(grep '^versionCode=' module.prop | cut -d= -f2)
           sed -i "s/^versionCode=.*/versionCode=$((vc + 1))/" module.prop
 
+          # 自动更新也走一次正式发布：补丁位 +1，提交后打 tag 触发 Build & Release。
+          # 顺序是先加补丁位、再同步括号里的内核版本，这样 sed 的 \1 拿到的是新版本号。
+          newver=$(awk -F'[= ]' '/^version=/ { split($2,a,"."); print a[1]"."a[2]"."(a[3]+1) }' module.prop)
+          [ -n "$newver" ] || { echo '::error::无法解析 module.prop 的 version'; exit 1; }
+          awk -v nv="$newver" '/^version=/ { sub(/^version=[0-9.]+/, "version=" nv) } { print }' module.prop > module.prop.new
+          mv -f module.prop.new module.prop
+
           # module.prop 的 version 形如 "3.2.0 (1.2026.08.05-0921)"，同步括号内的内核版本
           if [ -n "$ver" ]; then
             sed -i -E "s/^version=([0-9]+\.[0-9]+\.[0-9]+) ?\(.*\)/version=\1 ($ver)/" module.prop
@@ -106,10 +115,21 @@ jobs:
           git add binary/arm binary/arm64 kernel.tag kernel.version module.prop
           if git diff --cached --quiet; then
             echo '没有变化，跳过提交'
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git commit -m "chore: 内核更新至 ${tag} (${ver})"
           git push
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+          echo "newver=${newver}" >> "$GITHUB_OUTPUT"
+
+      - name: 打标签触发打包
+        if: steps.commit.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          tag="v${{ steps.commit.outputs.newver }}"
+          git tag -a "$tag" -m "chore: 内核自动更新至 ${{ steps.up.outputs.tag }}"
+          git push origin "$tag"
 
       - name: 无更新
         if: steps.up.outputs.changed == 'false'
