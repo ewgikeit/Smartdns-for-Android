@@ -763,6 +763,10 @@ do_rules() {
 				echo 'merged_kept=0'
 			fi
 			;;
+		diag)
+			# diag <domain>：do_rules 内 $1 是子命令，域名在 $2
+			rules_diag_domain "${2:-}"
+			;;
 		log)
 			printf 'b64='
 			[ -f "$LOG_DIR/rules.log" ] && tail -n "${2:-120}" "$LOG_DIR/rules.log" | $B64 | tr -d '\n'

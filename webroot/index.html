@@ -151,10 +151,14 @@ main{padding-top:16px}
 /* 编辑器 */
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
 .editor{
-  width:100%;min-height:58vh;padding:12px;border-radius:12px;border:1px solid var(--line);
+  width:100%;min-height:58vh;max-height:var(--kb-vh, none);height:var(--kb-vh, auto);
+  padding:12px;border-radius:12px;border:1px solid var(--line);
   background:var(--code);color:var(--text);font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   resize:vertical;tab-size:2;
 }
+/* 键盘弹起时把编辑器压到可视区内：min-height 会覆盖 max-height，
+ * 所以两处都要改，否则 58vh 仍然把输入框顶到键盘底下。 */
+body.kb-open .editor{min-height:120px}
 .hintline{font-size:12px;color:var(--dim);margin-top:8px;word-break:break-all}
 
 pre.log{
@@ -231,9 +235,10 @@ pre.log:empty::before{content:'（暂无内容）';color:var(--dim)}
 .st.pending{color:var(--warn)} .st.pending i{background:var(--warn)}
 
 /* 底部弹出式表单（手机上是抽屉，桌面上是居中弹窗） */
-.mask.sheet{align-items:flex-end;padding:0}
+/* --kb 是键盘高度，由 JS 设置；抽屉整体上移并压缩高度，避免输入框被键盘盖住 */
+.mask.sheet{align-items:flex-end;padding:0 0 var(--kb,0px)}
 .sheetbox{
-  background:var(--card);width:100%;max-width:480px;max-height:92vh;overflow:auto;
+  background:var(--card);width:100%;max-width:480px;max-height:calc(92vh - var(--kb,0px));overflow:auto;
   border-radius:16px 16px 0 0;padding:18px 18px calc(16px + env(safe-area-inset-bottom));
   box-shadow:0 -10px 40px rgba(0,0,0,.25);
 }
@@ -279,7 +284,7 @@ pre.log:empty::before{content:'（暂无内容）';color:var(--dim)}
       <button data-tab="params">运行参数</button>
       <button data-tab="config">DNS 配置</button>
       <button data-tab="rules">规则</button>
-      <button data-tab="logs">日志</button>
+      <button data-tab="logs">诊断</button>
       <button data-tab="about">关于</button>
     </nav>
   </div>
@@ -465,6 +470,22 @@ pre.log:empty::before{content:'（暂无内容）';color:var(--dim)}
 
   <!-- 日志 -->
   <section class="view" id="view-logs">
+    <div class="card">
+      <h2>分流诊断</h2>
+      <div class="desc">
+        输入域名，查看它命中的规则、走向的组、该组的上游，以及实际解析结果。
+        支持直接粘贴 URL，会自动取主机名。
+      </div>
+      <div class="field">
+        <div class="label"><div class="t">域名</div><div class="h">例如 www.google.com</div></div>
+        <input type="text" id="diagDomain" placeholder="www.google.com" spellcheck="false" autocomplete="off">
+      </div>
+      <div class="actions">
+        <button class="btn sm primary" id="btnDomainDiag">诊断</button>
+      </div>
+      <div id="diagResult"></div>
+    </div>
+
     <div class="card">
       <h2>日志</h2>
       <div class="desc">日志由内核按配置生成：服务日志需要 <code>log-file</code>，审计日志需要 <code>audit-enable yes</code>。服务起不来时先看「内核输出」。</div>
@@ -1225,6 +1246,118 @@ function loadLog() {
     box.textContent = '读取失败：' + e.message;
   });
 }
+
+/* ---------- 分流诊断 ---------- */
+function runDiag() {
+  var input = document.getElementById('diagDomain');
+  var box = document.getElementById('diagResult');
+  if (!input || !box) return;
+  var d = String(input.value || '').trim();
+  if (!d) { box.innerHTML = '<div class="desc">请输入域名</div>'; return; }
+  box.innerHTML = '<div class="desc">诊断中…</div>';
+  shell('rules', ['diag', q(d)]).then(function (out) {
+    var kv = parseKV(out);
+    if (kv.error) { box.innerHTML = '<div class="desc">' + esc(kv.error) + '</div>'; return; }
+    var ruleLabel = kv.type === 'address' ? 'address（结果被固定或屏蔽）'
+                  : kv.type === 'none' ? '未命中任何规则'
+                  : kv.type;
+    var rows = [
+      ['命中规则', ruleLabel],
+      ['规则内容', kv.rule || '—'],
+      ['走向组', kv.group || 'default'],
+      ['组内上游', kv.servers || '（该组没有可用上游）'],
+      ['解析结果', kv.resolve_ok === '1' ? (kv.ips || '（空）') : '失败'],
+      ['耗时', (kv.core_ms !== undefined && kv.core_ms !== '')
+        ? (kv.core_ms === '0' ? '0 ms（缓存命中）' : kv.core_ms + ' ms（内核）')
+        : (kv.ms || '0') + ' ms（命令）']
+    ];
+    box.innerHTML = rows.map(function (r) {
+      return '<div class="kv"><span class="k">' + esc(r[0]) + '</span><span class="v">' + esc(r[1]) + '</span></div>';
+    }).join('');
+  }).catch(function (e) {
+    box.innerHTML = '<div class="desc">诊断失败：' + esc(e.message) + '</div>';
+  });
+}
+(function () {
+  var b = document.getElementById('btnDomainDiag');
+  var i = document.getElementById('diagDomain');
+  if (b) b.onclick = runDiag;
+  if (i) i.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); runDiag(); }
+  });
+})();
+
+/* ---------- 输入法避让 ---------- */
+// WebUI X 的 WebView 不触发 visualViewport 变化，拿不到真实键盘高度。
+// 退而求其次：按屏高比例估算（45%），聚焦时把底部让出来并把输入框滚到键盘上方。
+// 能拿到 visualViewport 时优先用真实值。
+var KB_RATIO = 0.38;
+
+function kbEstimate() {
+  var vv = window.visualViewport;
+  if (vv && window.innerHeight - vv.height > 40) {
+    return Math.round(window.innerHeight - vv.height);
+  }
+  return Math.round(window.innerHeight * KB_RATIO);
+}
+
+function applyKbAvoid(t) {
+  // 键盘弹起后 innerHeight 不变（键盘是盖在 WebView 上的），所以高度得自己算：
+  // 可用高度 = 窗口高度 - 估算的键盘高度。
+  var kb = kbEstimate();
+  var pad = kb;
+  var isConf = (t.id === 'confEditor');
+  // DNS 配置页固定留出：标题 + 说明 + 两行工具栏 + 提示行（约 240px）。
+  // 不用动态测量：WebView 在键盘弹起时会把 textarea 底部顶到键盘上方，
+  // 滚动位置由它决定，动态测出来的值反而会被下一次布局带偏。
+  var reserve = isConf ? 290 : 120;
+  var avail = window.innerHeight - pad;
+
+  var h = Math.max(160, Math.round(avail - reserve));
+  document.documentElement.style.setProperty('--kb', pad + 'px');
+  document.body.classList.add('kb-open');
+  document.body.style.paddingBottom = (24 + pad) + 'px';
+  document.documentElement.style.setProperty('--kb-vh', h + 'px');
+
+  // 抽屉是 fixed 的：靠 --kb 抬升 + 压缩自身高度，再把内容滚到底
+  var box = t.closest ? t.closest('.sheetbox') : null;
+  if (box) {
+    box.style.maxHeight = Math.max(180, Math.round(window.innerHeight * 0.5)) + 'px';
+    box.scrollTop = box.scrollHeight;
+  }
+
+  // 页面内的输入框：只滚到「刚好让它的底边落在键盘上方」，不要一路滚到底，
+  // 否则输入框会被滚出屏幕顶部。
+  var r = t.getBoundingClientRect();
+  var limit = window.innerHeight - pad - 24;
+  if (r.bottom > limit) window.scrollBy(0, r.bottom - limit);
+  if (t.tagName === 'TEXTAREA') t.scrollTop = t.scrollHeight;
+}
+
+function clearKbAvoid() {
+  document.documentElement.style.removeProperty('--kb');
+  document.documentElement.style.removeProperty('--kb-vh');
+  document.body.classList.remove('kb-open');
+  document.body.style.paddingBottom = '';
+  var box = document.querySelector('.sheetbox');
+  if (box) box.style.maxHeight = '';
+}
+
+document.addEventListener('focusin', function (e) {
+  var t = e.target;
+  if (!t || !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '')) return;
+  setTimeout(function () { applyKbAvoid(t); }, 320);
+});
+
+document.addEventListener('focusout', function (e) {
+  var t = e.target;
+  if (!t || !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '')) return;
+  // 焦点在输入框之间切换时不要收起
+  setTimeout(function () {
+    var a = document.activeElement;
+    if (!a || !/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName || '')) clearKbAvoid();
+  }, 120);
+});
 
 /* ---------- 关于 ---------- */
 function loadInfo() {

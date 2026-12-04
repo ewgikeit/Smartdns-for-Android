@@ -1035,3 +1035,100 @@ rules_set_source() {
 	fi
 	return 0
 }
+
+### 分流诊断 --------------------------------------------------------------
+# 给一个域名，回答三个问题：命中哪条规则、走哪个组、该组有哪些上游，
+# 再实际解析一次拿回 IP 与耗时。
+#
+# 匹配规则和内核一致：按域名后缀取最长命中（www.a.com 命中 /a.com/，
+# 也命中 /www.a.com/，后者更具体）。三类规则分开找，address 的优先级最高：
+# 它直接决定结果，不再走上游。
+rules_diag_domain() {
+	local d="${1:-}" conf="${CONF_FILE:-$DATA_INTERNAL_DIR/smartdns.conf}"
+	local f="$RULES_OUT/merged.conf" out type g servers t0 t1 ms ips res
+
+	# 允许直接粘贴 URL：取主机名部分，去掉协议、路径和末尾的点
+	d=$(printf '%s' "$d" | tr 'A-Z' 'a-z' | sed 's|^[a-z][a-z0-9+.-]*://||; s|/.*||; s|\.$||')
+	[ -n "$d" ] || { echo 'error=请输入域名'; return 1; }
+	[ -f "$f" ] || { echo 'error=规则文件尚未生成，请先更新规则源'; return 1; }
+
+	out=$(awk -v d="$d" '
+	function hit(rule,   n) {
+		sub(/^\*\./, "", rule)
+		if (d == rule) return 1
+		n = length(rule)
+		if (length(d) > n && substr(d, length(d) - n) == "." rule) return 1
+		return 0
+	}
+	/^[[:space:]]*#/ { next }
+	{
+		line = $0
+		if (line ~ /^address[ \t]+\//) {
+			t = line; sub(/^address[ \t]+\//, "", t); sub(/\/.*/, "", t)
+			if (hit(t) && length(t) > ba) { ba = length(t); ra = line }
+		} else if (line ~ /^nameserver[ \t]+\//) {
+			t = line; sub(/^nameserver[ \t]+\//, "", t); sub(/\/.*/, "", t)
+			if (hit(t) && length(t) > bn) {
+				bn = length(t); rn = line
+				g = line; sub(/^nameserver[ \t]+\/[^\/]*\//, "", g); sub(/[ \t].*/, "", g); gn = g
+			}
+		} else if (line ~ /^domain-rules[ \t]+\//) {
+			t = line; sub(/^domain-rules[ \t]+\//, "", t); sub(/\/.*/, "", t)
+			if (hit(t) && length(t) > br) {
+				br = length(t); rr = line
+				g = line
+				if (g ~ /-nameserver[ \t]+/) { sub(/.*-nameserver[ \t]+/, "", g); sub(/[ \t].*/, "", g) } else g = ""
+				gr = g
+			}
+		}
+	}
+	END {
+		if (ra != "")      printf "type=address\nrule=%s\ngroup=\n", ra
+		else if (rn != "") printf "type=nameserver\nrule=%s\ngroup=%s\n", rn, gn
+		else if (rr != "") printf "type=domain-rules\nrule=%s\ngroup=%s\n", rr, gr
+		else               printf "type=none\nrule=\ngroup=default\n"
+	}' "$f")
+
+	type=$(printf '%s\n' "$out" | sed -n 's/^type=//p' | head -n 1)
+	g=$(printf '%s\n' "$out" | sed -n 's/^group=//p' | head -n 1)
+	if [ "$type" = 'address' ]; then
+		g='-'          # 被 address 固定，不经过任何上游
+	elif [ -z "$g" ]; then
+		g='default'
+	fi
+
+	servers=$(awk -v want="$g" '
+		/^[[:space:]]*#/ { next }
+		/^[[:space:]]*(server|server-tls|server-https|server-tcp)[[:space:]]/ {
+			addr = $2
+			excl = ($0 ~ /-exclude-default-group/)
+			grp = ""
+			for (i = 1; i < NF; i++) if ($i == "-group") grp = grp " " $(i+1) " "
+			if (want == "-" ) next
+			if (want == "default" || want == "") { if (!excl) print addr }
+			else if (index(grp, " " want " ")) print addr
+		}' "$conf" 2>/dev/null | tr '\n' ',' | sed 's/,$//')
+
+	t0=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
+	res=$(timeout 6 nslookup "$d" 127.0.0.1 2>/dev/null)
+	t1=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
+	ms=$(awk -v a="${t0:-0}" -v b="${t1:-0}" 'BEGIN { printf "%d", (b - a) * 1000 }' 2>/dev/null)
+	# nslookup 自身的启动/重试开销能到 1-2 秒，不能代表内核耗时。
+	# 真实耗时取内核日志里的 time: 字段（缓存命中是 0ms）。
+	core_ms=$(grep "result: $d, client: 127.0.0.1," "$LOG_DIR/smartdns.log" 2>/dev/null \
+		| tail -n 1 | sed -n 's/.*time: \([0-9]*\)ms.*/\1/p')
+	ips=$(printf '%s\n' "$res" | awk '
+		/^Name:/ { f = 1; next }
+		f && /^Address/ { sub(/^Address[ ]*[0-9]*:[ ]*/, ""); print $1 }' \
+		| grep -v '^127\.0\.0\.1$' | tr '\n' ',' | sed 's/,$//')
+
+	printf 'domain=%s\n' "$d"
+	printf '%s\n' "$out" | sed '/^group=/d'
+	printf 'group=%s\n' "$g"
+	printf 'servers=%s\n' "$servers"
+	printf 'resolve_ok=%s\n' "$([ -n "$ips" ] && echo 1 || echo 0)"
+	printf 'ips=%s\n' "$ips"
+	printf 'ms=%s\n' "${ms:-0}"
+	printf 'core_ms=%s\n' "${core_ms:-}"
+	return 0
+}
