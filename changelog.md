@@ -1,5 +1,16 @@
 # 更新日志
 
+## 4.2.9
+
+### 键盘避让适配更多管理器
+
+- 键盘高度改为三层探测：`visualViewport` → `innerHeight` 差值（adjustResize，
+  如 SukiSU Nova）→ 按屏高估算（adjustPan，如 WebUI X）。
+  之前只区分「有 visualViewport」和「估算」，adjustResize 的宿主会被重复扣一次
+  键盘高度，底部留白过多。
+- 规则源抽屉高度上移到标题栏下方，不再只占半屏。
+- 聚焦抽屉内的输入框时只滚动露出所需距离，不再跳到末尾。
+
 ## 4.2.8
 
 ### 分流诊断

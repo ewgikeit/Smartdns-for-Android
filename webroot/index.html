@@ -1292,20 +1292,37 @@ function runDiag() {
 // 退而求其次：按屏高比例估算（45%），聚焦时把底部让出来并把输入框滚到键盘上方。
 // 能拿到 visualViewport 时优先用真实值。
 var KB_RATIO = 0.38;
+// 页面加载时的窗口高度，取历史最大值（旋转屏幕时更新）。用它区分两种宿主：
+//   adjustResize：键盘弹起后 innerHeight 变小，本身就不含键盘，不能再减；
+//   adjustPan   ：innerHeight 不变，键盘盖在 WebView 上，需要自己减。
+var baseInnerHeight = window.innerHeight;
 
-function kbEstimate() {
+window.addEventListener('resize', function () {
+  if (window.innerHeight > baseInnerHeight) baseInnerHeight = window.innerHeight;
+});
+
+function kbHeight() {
+  // 第一优先：visualViewport 的真实差值（标准 WebView 都支持）
   var vv = window.visualViewport;
-  if (vv && window.innerHeight - vv.height > 40) {
-    return Math.round(window.innerHeight - vv.height);
+  if (vv) {
+    var d = Math.round(window.innerHeight - vv.height);
+    if (d > 40) return d;
   }
+  // 第二优先：innerHeight 缩了多少（adjustResize）
+  var delta = baseInnerHeight - window.innerHeight;
+  if (delta > 40) return delta;
+  // 兜底：按屏高估算（WebUI X 属于这一类）
   return Math.round(window.innerHeight * KB_RATIO);
 }
 
 function applyKbAvoid(t) {
   // 键盘弹起后 innerHeight 不变（键盘是盖在 WebView 上的），所以高度得自己算：
   // 可用高度 = 窗口高度 - 估算的键盘高度。
-  var kb = kbEstimate();
-  var pad = kb;
+  var kb = kbHeight();
+  // adjustResize 的宿主（SukiSU Nova 等）：innerHeight 已经扣掉了键盘，pad 必须为 0，
+  // 否则会再扣一遍，底部留下一大块空白。
+  var resized = (baseInnerHeight - window.innerHeight) > 40;
+  var pad = resized ? 0 : kb;
   var isConf = (t.id === 'confEditor');
   // DNS 配置页固定留出：标题 + 说明 + 两行工具栏 + 提示行（约 240px）。
   // 不用动态测量：WebView 在键盘弹起时会把 textarea 底部顶到键盘上方，
@@ -1319,18 +1336,24 @@ function applyKbAvoid(t) {
   document.body.style.paddingBottom = (24 + pad) + 'px';
   document.documentElement.style.setProperty('--kb-vh', h + 'px');
 
-  // 抽屉是 fixed 的：靠 --kb 抬升 + 压缩自身高度，再把内容滚到底
+  // 抽屉是 fixed 的：靠 --kb 抬升 + 压缩自身高度。但不能无脑滚到底，
+  // 否则点第一个输入框时它会跳到最后一行，输入项反而看不见。
+  // 高度上限按「去掉顶部标题栏」算，让抽屉从标题下方开始，而不是只占半屏。
   var box = t.closest ? t.closest('.sheetbox') : null;
   if (box) {
-    box.style.maxHeight = Math.max(180, Math.round(window.innerHeight * 0.5)) + 'px';
-    box.scrollTop = box.scrollHeight;
+    var hd = document.querySelector('header');
+    var hh = hd ? hd.offsetHeight : 0;
+    box.style.maxHeight = Math.max(240, window.innerHeight - hh - 24) + 'px';
   }
 
-  // 页面内的输入框：只滚到「刚好让它的底边落在键盘上方」，不要一路滚到底，
-  // 否则输入框会被滚出屏幕顶部。
+  // 只滚「刚好让输入框底边落在键盘上方」的距离
   var r = t.getBoundingClientRect();
   var limit = window.innerHeight - pad - 24;
-  if (r.bottom > limit) window.scrollBy(0, r.bottom - limit);
+  if (r.bottom > limit) {
+    var d = r.bottom - limit;
+    if (box) box.scrollTop += d;
+    else window.scrollBy(0, d);
+  }
   if (t.tagName === 'TEXTAREA') t.scrollTop = t.scrollHeight;
 }
 
