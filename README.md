@@ -71,7 +71,7 @@ webui点击恢复出厂，或使用终端等工具，刷入前以Root权限执�
 └── rulesrc/
     ├── sources.conf           源清单
     ├── local.hosts            本地 hosts（WebUI 可编辑）
-    ├── seed/                  内置表的初始副本（订阅大表只存在这里）
+    ├── seed/                  旧版离线表（保留作备份，不再参与更新）
     ├── state/<id>             每个源的最后更新时间、条数、状态
     └── cache/                 远程源的下载原文
 ```
@@ -83,8 +83,8 @@ webui点击恢复出厂，或使用终端等工具，刷入前以Root权限执�
 `sources.conf` 每行一个源：
 
 ```
-id=anti-ad type=domain-block url=seed/block-defaults.conf interval=168 enabled=1
-id=github520 type=hosts url=https://raw.hellogithub.com/hosts interval=6 enabled=1
+id=gfwlist type=domain-foreign url=https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/gfw.txt at=07:00 enabled=1
+id=anti-ad type=domain-block url=https://anti-ad.net/domains.txt interval=72 enabled=1
 id=local-hosts type=hosts url=/data/adb/smartdns/rulesrc/local.hosts interval=0 enabled=1
 ```
 
@@ -108,7 +108,7 @@ id=local-hosts type=hosts url=/data/adb/smartdns/rulesrc/local.hosts interval=0 
   *每 N 小时更新一次* / *每天 HH:MM 更新*。
 - **设置**：同一个抽屉，名称创建后锁定（它就是生成的文件名），其余都能改。
 - **删除**：二次确认，确认后连同 `auto-<id>.conf`、状态、缓存一起清掉。
-- **内置源**（四张 seed 表 + `local-hosts`）**只能停用，不能删除**。
+- **内置源**（`gfwlist`、`chnlist`、`cnipv4`、`cnipv6` + `local-hosts`）**只能停用，不能删除**。
 - 改地址或类型时，旧的规则文件会保留一份（新源拉不动时旧规则还能继续用），
   状态显示为「待更新」。
 
@@ -225,7 +225,7 @@ IP6T_BLOCK 介绍
 
 ### 规则源定时更新
 
-规则源（含内置的 github520 等）按各自设定的间隔更新，调度挂在看门狗循环里，
+规则源（内置表每天 07:00，其余按各自设定的间隔）按计划更新，调度挂在看门狗循环里，
 不再依赖 crond；更新只重写 `config/rules/`，不会重启内核。
 
 在 WebUI 的「规则源」里配置，或执行 `smartdns rulesrc update all` 手动触发；
@@ -329,7 +329,7 @@ echo | openssl s_client -connect dns.alidns.com:443 -servername dns.alidns.com -
 
 ### 规则来源
 
-内置的四张表随包下发，作为「规则源」的初始副本：
+内置的四张表在线更新，数据来源：
 
 | 内容 | 来源 |
 |--|--|
