@@ -1,13 +1,16 @@
 # 更新日志
 
-## 4.2.10
+## 4.3.0
 
 ### 内置规则表改为在线更新
 
-- 内置表为 gfwlist、chnlist、cnipv4、cnipv6，域名列表使用
-  Loyalsoldier/v2ray-rules-dat 的 `gfw.txt`、`china-list.txt`；国内 IP 用
-  gaoyifan/china-operator-ip 的 `china-rir.txt` / `china-rir6.txt`；
-- 内置表统一排在规则源列表最上方；
+- 内置表为 gfwlist、chnlist、chnip（IPv4 白名单），域名列表使用
+  Loyalsoldier/v2ray-rules-dat 的 `gfw.txt`、`china-list.txt`；国内 IP 使用
+  gaoyifan/china-operator-ip 的 `china-rir.txt`；
+- 内置表统一排在规则源列表最上方，每天 07:00 刷新；
+- anti-AD 降为普通源（`anti-ad.net/domains.txt`，每三天），不再有内置标记；
+- GitHub520 改为每小时更新；
+- 失效的 Steam520 替换为 SteamHostSync（每 12 小时更新）；
 - 状态页「说明」补充：清理规则只清防火墙与缓存，不改动规则源和规则文件；
 - 升级时自动迁移旧的 seed 地址与 chnroute 条目，用户自定义的源不受影响。
 

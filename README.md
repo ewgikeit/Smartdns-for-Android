@@ -4,7 +4,7 @@
 
 - **内核跟进上游**：内核二进制取自 [pymumu/smartdns](https://github.com/pymumu/smartdns) 官方 Release，由 GitHub Actions 每周检查上游更新。
 - **新增 WebUI**：在模块管理器里点「打开 WebUI」即可完成启停、改端口、改模式、编辑 `smartdns.conf`、看日志，不必再手工编辑文件或敲命令。
-- **规则源**：可以增删规则源——每个源有自己的地址、类型和刷新节奏，到期由看门狗自动刷新。详见 [规则源](#规则源)。内置 gfwlist、chnlist、cnipv4、cnipv6。
+- **规则源**：可以增删规则源——每个源有自己的地址、类型和刷新节奏，到期由看门狗自动刷新。详见 [规则源](#规则源)。内置 gfwlist、chnlist、chnip。
 - **掉线自愈**：开机后常驻看门狗每 30 秒检查内核进程与防火墙规则，异常自动拉起；从 WebUI 主动「停止」时不干预。
 - **向后兼容**：shell 控制脚本、`script_conf.sh`、`smartdns.conf` 的格式与路径不变，升级不会覆盖你已有的配置。
 
@@ -108,7 +108,7 @@ id=local-hosts type=hosts url=/data/adb/smartdns/rulesrc/local.hosts interval=0 
   *每 N 小时更新一次* / *每天 HH:MM 更新*。
 - **设置**：同一个抽屉，名称创建后锁定（它就是生成的文件名），其余都能改。
 - **删除**：二次确认，确认后连同 `auto-<id>.conf`、状态、缓存一起清掉。
-- **内置源**（`gfwlist`、`chnlist`、`cnipv4`、`cnipv6` + `local-hosts`）**只能停用，不能删除**。
+- **内置源**（`gfwlist`、`chnlist`、`chnip` + `local-hosts`）**只能停用，不能删除**。
 - 改地址或类型时，旧的规则文件会保留一份（新源拉不动时旧规则还能继续用），
   状态显示为「待更新」。
 
@@ -333,11 +333,10 @@ echo | openssl s_client -connect dns.alidns.com:443 -servername dns.alidns.com -
 
 | 内容 | 来源 |
 |--|--|
-| 广告屏蔽（`anti-ad`） | [anti-AD](https://github.com/privacy-protection-tools/anti-AD) |
 | 国内域名（`chnlist`） | [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat) 的 `china-list.txt` |
 | 国外域名（`gfwlist`） | [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat) 的 `gfw.txt` |
-| 国内 IPv4（`cnipv4`） | [gaoyifan/china-operator-ip](https://github.com/gaoyifan/china-operator-ip) 的 `china-rir.txt` |
-| 国内 IPv6（`cnipv6`） | [gaoyifan/china-operator-ip](https://github.com/gaoyifan/china-operator-ip) 的 `china-rir6.txt` |
+| 国内 IP（`chnip`） | [gaoyifan/china-operator-ip](https://github.com/gaoyifan/china-operator-ip) 的 `china-rir.txt` |
+| 广告屏蔽（`anti-ad`） | [anti-AD](https://github.com/privacy-protection-tools/anti-AD) |
 
 在线 hosts 源：
 
