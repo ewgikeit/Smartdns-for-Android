@@ -28,7 +28,7 @@ RULES_TYPES='domain-block domain-cn domain-foreign ip-whitelist ip-blacklist hos
 
 # 内置源：随包下发的规则表（seed/）+ 本地 hosts。删掉它们内核就只剩 upstream 可用，
 # 所以 WebUI 里不给删除按钮，后端也再挡一次（前端能改，后端不能信前端）。
-RULES_BUILTIN='anti-ad chnroute chnlist gfwlist local-hosts'
+RULES_BUILTIN='gfwlist chnlist cnipv4 cnipv6 local-hosts'
 
 rules_is_builtin() {
 	case " $RULES_BUILTIN " in
@@ -104,15 +104,16 @@ rules_write_defaults() {
 		printf '#              m15-HH:MM  每月 15 日\n'
 		printf '#   enabled  1 启用 / 0 停用\n'
 		printf '#\n'
-		printf '# 内置规则表（离线可用，随模块更新）\n'
-		printf 'id=anti-ad type=domain-block url=seed/block-defaults.conf interval=168 enabled=1\n'
-		printf 'id=chnroute type=ip-whitelist url=seed/ip-chnroute.txt interval=168 enabled=1\n'
-		printf 'id=chnlist type=domain-cn url=seed/domain-chnlist.txt interval=168 enabled=1\n'
-		printf 'id=gfwlist type=domain-foreign url=seed/domain-gfwlist.txt interval=0 enabled=1\n'
+		printf '# 内置规则表（在线更新，每天 07:00）\n'
+		printf 'id=gfwlist type=domain-foreign url=https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/gfw.txt at=07:00 enabled=1\n'
+		printf 'id=chnlist type=domain-cn url=https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/china-list.txt at=07:00 enabled=1\n'
+		printf 'id=cnipv4 type=ip-whitelist url=https://china-operator-ip.yfgao.com/china-rir.txt at=07:00 enabled=1\n'
+		printf 'id=cnipv6 type=ip-whitelist url=https://china-operator-ip.yfgao.com/china-rir6.txt at=07:00 enabled=1\n'
 		printf '#\n'
-		printf '# 在线 hosts 源（域名 -> IP）\n'
-		printf 'id=github520 type=hosts url=https://raw.hellogithub.com/hosts interval=6 enabled=1\n'
-		printf 'id=steam520 type=hosts url=https://cdn.jsdelivr.net/gh/pboymt/Steam520/hosts interval=0 enabled=0\n'
+		printf '# 在线 hosts 与广告拦截源\n'
+		printf 'id=anti-ad type=domain-block url=https://anti-ad.net/domains.txt interval=72 enabled=1\n'
+		printf 'id=github520 type=hosts url=https://raw.hellogithub.com/hosts interval=1 enabled=1\n'
+		printf 'id=steamhostsync type=hosts url=https://cdn.jsdelivr.net/gh/Clov614/SteamHostSync@main/Hosts_steam interval=12 enabled=1\n'
 		printf '#\n'
 		printf '# 本地 hosts：WebUI 里编辑，或者直接改 rulesrc/local.hosts\n'
 		printf 'id=local-hosts type=hosts url=%s interval=0 enabled=1\n' "$RULES_LOCAL_HOSTS"
@@ -125,6 +126,34 @@ rules_init() {
 	rules_dir_init
 	if [ ! -f "$RULES_SOURCES" ]; then
 		rules_write_defaults
+	fi
+	# 4.2.10 改版：内置表换成在线源（每天 07:00），anti-ad 降为普通源，
+	# chnroute 拆成 cnipv4/cnipv6，github520 改每小时。这里只迁移「仍是旧默认」
+	# 的条目，用户自己改过的地址不会被覆盖；迁移后不再匹配，可重复执行。
+	if [ -f "$RULES_SOURCES" ]; then
+		sed -i 's|^id=gfwlist .*url=seed/[^ ]*.*|id=gfwlist type=domain-foreign url=https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/gfw.txt at=07:00 enabled=1|' "$RULES_SOURCES"
+		sed -i 's|^id=chnlist .*url=seed/[^ ]*.*|id=chnlist type=domain-cn url=https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/china-list.txt at=07:00 enabled=1|' "$RULES_SOURCES"
+		sed -i 's|^id=anti-ad .*url=seed/[^ ]*.*|id=anti-ad type=domain-block url=https://anti-ad.net/domains.txt interval=72 enabled=1|' "$RULES_SOURCES"
+		sed -i 's|^id=github520 .*interval=6 .*|id=github520 type=hosts url=https://raw.hellogithub.com/hosts interval=1 enabled=1|' "$RULES_SOURCES"
+		sed -i '/^id=chnroute /d' "$RULES_SOURCES"
+		# cnipv4/cnipv6 早期用 gaoyifan@ip-lists 的 GitHub 源，换成官方 RIR 数据
+		sed -i 's|^id=cnipv4 .*url=[^ ]*gaoyifan/china-operator-ip[^ ]*.*|id=cnipv4 type=ip-whitelist url=https://china-operator-ip.yfgao.com/china-rir.txt at=07:00 enabled=1|' "$RULES_SOURCES"
+		sed -i 's|^id=cnipv6 .*url=[^ ]*gaoyifan/china-operator-ip[^ ]*.*|id=cnipv6 type=ip-whitelist url=https://china-operator-ip.yfgao.com/china-rir6.txt at=07:00 enabled=1|' "$RULES_SOURCES"
+		grep -q '^id=cnipv4 ' "$RULES_SOURCES" || printf 'id=cnipv4 type=ip-whitelist url=https://china-operator-ip.yfgao.com/china-rir.txt at=07:00 enabled=1\n' >> "$RULES_SOURCES"
+		grep -q '^id=cnipv6 ' "$RULES_SOURCES" || printf 'id=cnipv6 type=ip-whitelist url=https://china-operator-ip.yfgao.com/china-rir6.txt at=07:00 enabled=1\n' >> "$RULES_SOURCES"
+		# 内置表统一排到最上方，其余保持原顺序；第一个条目已经是内置表时跳过。
+		case "$(grep -m1 '^id=' "$RULES_SOURCES" 2>/dev/null | sed 's/^id=\([^ ]*\).*/\1/')" in
+			gfwlist|chnlist|cnipv4|cnipv6|local-hosts) ;;
+			*)
+				tmp="$RULES_SOURCES.tmp"
+				: > "$tmp"
+				for id in gfwlist chnlist cnipv4 cnipv6 local-hosts; do
+					grep "^id=$id " "$RULES_SOURCES" >> "$tmp" 2>/dev/null
+				done
+				grep -v -E '^id=(gfwlist|chnlist|cnipv4|cnipv6|local-hosts) ' "$RULES_SOURCES" >> "$tmp"
+				mv -f "$tmp" "$RULES_SOURCES"
+				;;
+		esac
 	fi
 	# 本地 hosts 必须存在，否则 local-hosts 这个源第一次就会报错
 	[ -f "$RULES_LOCAL_HOSTS" ] || {

@@ -2,11 +2,10 @@
 
 ## 关于本项目
 
-- **内核跟进上游**：内核二进制取自 [pymumu/smartdns](https://github.com/pymumu/smartdns) 官方 Release，当前为 `1.2026.08.05-0921`（记录在 `kernel.tag` / `kernel.version`），由 GitHub Actions 每周检查上游更新。
+- **内核跟进上游**：内核二进制取自 [pymumu/smartdns](https://github.com/pymumu/smartdns) 官方 Release，由 GitHub Actions 每周检查上游更新。
 - **新增 WebUI**：在模块管理器里点「打开 WebUI」即可完成启停、改端口、改模式、编辑 `smartdns.conf`、看日志，不必再手工编辑文件或敲命令。
-- **规则源**：可以增删规则源——每个源有自己的地址、类型和刷新节奏，到期由看门狗自动刷新。详见 [规则源](#规则源)。内置anti-AD、chnlist、gfwlist、chnroute。
+- **规则源**：可以增删规则源——每个源有自己的地址、类型和刷新节奏，到期由看门狗自动刷新。详见 [规则源](#规则源)。内置 gfwlist、chnlist、cnipv4、cnipv6。
 - **掉线自愈**：开机后常驻看门狗每 30 秒检查内核进程与防火墙规则，异常自动拉起；从 WebUI 主动「停止」时不干预。
-- **维护者**：[@ewgikeit](https://github.com/ewgikeit)
 - **向后兼容**：shell 控制脚本、`script_conf.sh`、`smartdns.conf` 的格式与路径不变，升级不会覆盖你已有的配置。
 
 
@@ -28,70 +27,6 @@
 
 - 更新模块时，可能会因为参数变化而导致错误，请在刷入之后自行调整。
 - 为了避免更新导致错误或数据丢失，自动脚本**不会主动更新**。
-
-### 刷机步骤
-
-**第一步：备份**（重要，回滚全靠它）
-
-```shell
-su -c 'tar czf /sdcard/sdns-backup.tgz -C /data/adb smartdns'
-# 再拉一份到电脑
-adb pull /sdcard/sdns-backup.tgz
-```
-
-也可以在模块管理器里用「备份」功能。
-
-**第二步：刷入**
-
-模块管理器 → 模块 → 从本地安装 → 选 `smartdns-android.zip`。
-**不要**用「卸载 → 重启 → 再装」这种方式升级，那会丢失全部配置。
-
-刷入日志里应该能看到这两行：
-
-```
-- 规则源: seed 4 个内置表
-- Setting permissions
-```
-
-**第三步：重启手机**
-
-**不要**在刷完后手动去点「启动」，等开机自启即可。
-
-**第四步：验证**
-
-```shell
-# 跟随实际版本
-su -c 'grep versionCode /data/adb/modules/smartdns/module.prop'
-
-# 服务状态，rc=0 即正常
-su -c 'sh /data/adb/modules/smartdns/command.sh status'
-
-# 规则源状态，六条应该都是 ok，带条数
-su -c 'sh /data/adb/modules/smartdns/command.sh rulesrc list'
-
-# 迁移记录（首次开机才有）
-su -c 'cat /data/adb/modules/smartdns/boot.log'
-```
-
-`boot.log` 里首次开机应该是这个样子：
-
-```
-[提示]: 原来的静态规则列表已接入「规则源」管理。
-[boot] 规则引用切换到 rules/index.conf
-[rules] 清理旧规则副本: block/defaults.conf (1402 KB)
-[rules] 清理旧规则副本: ip/chnroute.txt (293 KB)
-[rules] 清理旧规则副本: domain_diverg/chnlist.txt (2046 KB)
-[rules] 清理旧规则副本: domain_diverg/gfwlist.txt (462 KB)
-[boot] 清理 config/ 下旧规则副本 5 个，释放 4204 KB
-[信息]: 服务器 成功启动
-```
-
-如果 `status` 返回 3（服务没起来），看 `/data/adb/smartdns/log/core.log`，
-那是内核自己吐的启动错误。
-
-**第五步：打开 WebUI 确认「规则」页**
-
-规则源都应显示 `ok` 和条数。点一次「全部更新」应当全部成功、0 失败。
 
 ### 恢复默认配置
 
@@ -399,14 +334,15 @@ echo | openssl s_client -connect dns.alidns.com:443 -servername dns.alidns.com -
 | 内容 | 来源 |
 |--|--|
 | 广告屏蔽（`anti-ad`） | [anti-AD](https://github.com/privacy-protection-tools/anti-AD) |
-| 国内域名（`chnlist`） | chnlist 汇总 |
-| 国外域名（`gfwlist`） | gfwlist 转换 |
-| 国内网段（`chnroute`） | chnroute |
+| 国内域名（`chnlist`） | [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat) 的 `china-list.txt` |
+| 国外域名（`gfwlist`） | [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat) 的 `gfw.txt` |
+| 国内 IPv4（`cnipv4`） | [gaoyifan/china-operator-ip](https://github.com/gaoyifan/china-operator-ip) 的 `china-rir.txt` |
+| 国内 IPv6（`cnipv6`） | [gaoyifan/china-operator-ip](https://github.com/gaoyifan/china-operator-ip) 的 `china-rir6.txt` |
 
 在线 hosts 源：
 
 - [GitHub520](https://github.com/521xueweihan/GitHub520) | 521xueweihan（经 `raw.hellogithub.com` 分发）
-- [Steam520](https://github.com/pboymt/Steam520) | pboymt
+- [SteamHostSync](https://github.com/Clov614/SteamHostSync) | Clov614（经 jsDelivr 分发）
 
 ## 捐赠
 

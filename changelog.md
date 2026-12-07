@@ -1,5 +1,16 @@
 # 更新日志
 
+## 4.2.10
+
+### 内置规则表改为在线更新
+
+- 内置表为 gfwlist、chnlist、cnipv4、cnipv6，域名列表使用
+  Loyalsoldier/v2ray-rules-dat 的 `gfw.txt`、`china-list.txt`；国内 IP 用
+  gaoyifan/china-operator-ip 的 `china-rir.txt` / `china-rir6.txt`；
+- 内置表统一排在规则源列表最上方；
+- 状态页「说明」补充：清理规则只清防火墙与缓存，不改动规则源和规则文件；
+- 升级时自动迁移旧的 seed 地址与 chnroute 条目，用户自定义的源不受影响。
+
 ## 4.2.9
 
 ### 键盘避让适配更多管理器
