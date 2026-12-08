@@ -281,6 +281,10 @@ conv_domain_cn() {
 		for (i = 1; i <= NF; i++) {
 			d = $i
 			if (d ~ /^#/) break
+			# v2ray geosite 格式：full:/domain: 去掉前缀按后缀规则处理；
+			# keyword:/regexp: smartdns 没有对应语义，跳过
+			if (d ~ /^(keyword|regexp):/) continue
+			sub(/^(full|domain):/, "", d)
 			if (d ~ /^\//) { gsub(/^\//, "", d); sub(/\/.*$/, "", d) }
 			if (d == "") continue
 			if (d ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) continue
@@ -308,6 +312,10 @@ conv_domain_foreign() {
 		for (i = 1; i <= NF; i++) {
 			d = $i
 			if (d ~ /^#/) break
+			# v2ray geosite 格式：full:/domain: 去掉前缀按后缀规则处理；
+			# keyword:/regexp: smartdns 没有对应语义，跳过
+			if (d ~ /^(keyword|regexp):/) continue
+			sub(/^(full|domain):/, "", d)
 			if (d ~ /^\//) { gsub(/^\//, "", d); sub(/\/.*$/, "", d) }
 			if (d == "") continue
 			if (d ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) continue
