@@ -498,8 +498,8 @@ pre.log:empty::before{content:'（暂无内容）';color:var(--dim)}
         <button data-log="boot.log">开机日志</button>
       </div>
       <div class="seg" id="lineSeg">
-        <button data-lines="100">100 行</button>
-        <button class="on" data-lines="300">300 行</button>
+        <button class="on" data-lines="100">100 行</button>
+        <button data-lines="300">300 行</button>
         <button data-lines="1000">1000 行</button>
       </div>
       <div class="actions logbar">
@@ -887,7 +887,7 @@ function asText(v) {
 }
 
 var MODDIR = '';
-var state = { tab: 'status', logName: 'server.log', logLines: 300, timer: null, logTimer: null, confTruncated: false };
+var state = { tab: 'status', logName: 'server.log', logLines: 100, timer: null, logTimer: null, confTruncated: false };
 
 function q(s) { return "'" + String(s == null ? '' : s).replace(/'/g, '') + "'"; }
 
