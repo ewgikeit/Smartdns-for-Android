@@ -1978,12 +1978,13 @@ function failEnv(msg) {
 }
 
 function startTimers() {
+  // 不依赖 document.visibilityState：管理器的 WebView 里它常常是 hidden，
+  // 一旦带上这个条件，状态页和日志页的定时刷新就永远不会触发。
   state.timer = setInterval(function () {
-    if (state.tab === 'status' && MODDIR && document.visibilityState === 'visible') refreshStatus();
+    if (state.tab === 'status' && MODDIR) refreshStatus();
   }, 5000);
   state.logTimer = setInterval(function () {
-    if (document.getElementById('autoLog').checked && state.tab === 'logs' && MODDIR &&
-        !busy() && document.visibilityState === 'visible') loadLog();
+    if (document.getElementById('autoLog').checked && state.tab === 'logs' && MODDIR && !busy()) loadLog();
   }, 5000);
 }
 
@@ -2082,7 +2083,16 @@ Array.prototype.forEach.call(document.querySelectorAll('#lineSeg button'), funct
     loadLog();
   });
 });
-document.getElementById('btnRefreshLog').onclick = function () { loadLog(); };
+document.getElementById('btnRefreshLog').onclick = function () {
+  var b = this;
+  setBusy(b, true);
+  loadLog().then(function () { setBusy(b, false); });
+};
+var autoLogEl = document.getElementById('autoLog');
+if (autoLogEl) autoLogEl.addEventListener('change', function () {
+  // 勾选后立即刷一次，之后交给 5 秒定时器
+  if (autoLogEl.checked) loadLog();
+});
 
 /* ---------- 规则页绑定 ---------- */
 document.getElementById('btnRuleAdd').onclick = function () { openRuleDlg('add'); };
