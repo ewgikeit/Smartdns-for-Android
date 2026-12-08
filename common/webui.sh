@@ -385,7 +385,7 @@ resolve_path() {
 WEBUI_MAX_BYTES="${WEBUI_MAX_BYTES:-65536}"
 # 日志单独用更小的上限：WebView 的 exec 桥接对大字符串不稳定，
 # 64KB 回包（base64 后约 87KB）在部分设备上会让 renderer 直接崩溃。
-LOG_MAX_BYTES="${LOG_MAX_BYTES:-16384}"
+LOG_MAX_BYTES="${LOG_MAX_BYTES:-8192}"
 
 file_size() {
 	wc -c < "$1" 2>/dev/null | tr -d ' '
