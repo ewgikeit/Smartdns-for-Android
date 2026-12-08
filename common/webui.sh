@@ -383,9 +383,6 @@ resolve_path() {
 # 更有用，所以超限时只保留末尾这么多字节，并在首行标 truncated=1。
 # 取 64KB：base64 后约 85KB，留在常见的 128KB 桥接上限以内。
 WEBUI_MAX_BYTES="${WEBUI_MAX_BYTES:-65536}"
-# 日志单独用更小的上限：WebView 的 exec 桥接对大字符串不稳定，
-# 64KB 回包（base64 后约 87KB）在部分设备上会让 renderer 直接崩溃。
-LOG_MAX_BYTES="${LOG_MAX_BYTES:-8192}"
 
 file_size() {
 	wc -c < "$1" 2>/dev/null | tr -d ' '
@@ -427,12 +424,12 @@ do_tail() {
 	# 行数之外再限字节：info 级日志单行可以很长，5000 行照样能超桥接上限
 	local size cut=0
 	size=$(tail -n "$n" "$f" 2>/dev/null | wc -c | tr -d ' ')
-	if [ "${size:-0}" -gt "$LOG_MAX_BYTES" ]; then
+	if [ "${size:-0}" -gt "$WEBUI_MAX_BYTES" ]; then
 		cut=1
 	fi
 	echo "truncated=$cut"
 	if [ "$cut" = '1' ]; then
-		tail -n "$n" "$f" 2>/dev/null | tail -c "$LOG_MAX_BYTES" | $B64
+		tail -n "$n" "$f" 2>/dev/null | tail -c "$WEBUI_MAX_BYTES" | $B64
 	else
 		tail -n "$n" "$f" 2>/dev/null | $B64
 	fi
