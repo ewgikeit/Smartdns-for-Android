@@ -36,6 +36,9 @@ DATA='no'
 # 放行应用
 # [包名 或 UID]
 PKG='com.github.shadowsocks com.v2ray.ang com.github.kr328.clash'
+# 全拦模式：yes 时系统 DNS（netd/radio）也强制走 smartdns；
+# no 时放行系统 DNS，只有应用直连 127.0.0.1 才进 smartdns
+HIJACK_ALL='no'
 
 # Block IPv6 port 53
 # 封锁本机 IPv6 的数据包

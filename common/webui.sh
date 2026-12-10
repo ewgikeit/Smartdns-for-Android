@@ -405,10 +405,13 @@ do_cat() {
 }
 
 do_tail() {
-	local f n="${2:-300}"
+	local f n="${2:-300}" off="${3:-0}"
 	f=$(resolve_path "$1") || err "不允许读取该文件: $1"
 	case "$n" in
 		''|*[!0-9]*) n=300 ;;
+	esac
+	case "$off" in
+		''|*[!0-9]*) off=0 ;;
 	esac
 	[ "$n" -gt 5000 ] && n=5000
 	# /dev/smartdns 是 tmpfs，重启后由 initTask 重建；万一目录没建起来，
@@ -428,10 +431,13 @@ do_tail() {
 		cut=1
 	fi
 	echo "truncated=$cut"
-	if [ "$cut" = '1' ]; then
-		tail -n "$n" "$f" 2>/dev/null | tail -c "$WEBUI_MAX_BYTES" | $B64
+	# 日志直接返回纯文本：base64 回包会让 SukiSU 的 WebView 崩 renderer
+	if [ "$off" -gt 0 ]; then
+		tail -n $((n + off)) "$f" 2>/dev/null | head -n "$n" | tail -c "$WEBUI_MAX_BYTES"
+	elif [ "$cut" = '1' ]; then
+		tail -n "$n" "$f" 2>/dev/null | tail -c "$WEBUI_MAX_BYTES"
 	else
-		tail -n "$n" "$f" 2>/dev/null | $B64
+		tail -n "$n" "$f" 2>/dev/null
 	fi
 	return 0
 }

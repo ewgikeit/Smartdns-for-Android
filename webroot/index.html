@@ -490,6 +490,7 @@ pre.log:empty::before{content:'（暂无内容）';color:var(--dim)}
     <div class="card">
       <h2>日志</h2>
       <div class="desc">日志由内核按配置生成：服务日志需要 <code>log-file</code>，审计日志需要 <code>audit-enable yes</code>。服务起不来时先看「内核输出」。</div>
+      <div class="desc" id="buildMark" style="opacity:.6;font-size:12px">日志按 3 行分页读取，点「更多」往前翻</div>
       <div class="seg" id="logSeg">
         <button class="on" data-log="server.log">服务日志</button>
         <button data-log="audit.log">审计日志</button>
@@ -497,13 +498,9 @@ pre.log:empty::before{content:'（暂无内容）';color:var(--dim)}
         <button data-log="script.log">脚本日志</button>
         <button data-log="boot.log">开机日志</button>
       </div>
-      <div class="seg" id="lineSeg">
-        <button data-lines="100">100 行</button>
-        <button class="on" data-lines="300">300 行</button>
-        <button data-lines="1000">1000 行</button>
-      </div>
       <div class="actions logbar">
         <button class="btn sm" id="btnRefreshLog">刷新</button>
+        <button class="btn sm" id="btnMoreLog">更多</button>
         <span class="logbar-sw">
           <span class="note">自动刷新</span>
           <label class="switch sm"><input type="checkbox" id="autoLog"><i></i></label>
@@ -887,7 +884,7 @@ function asText(v) {
 }
 
 var MODDIR = '';
-var state = { tab: 'status', logName: 'server.log', logLines: 300, timer: null, logTimer: null, confTruncated: false };
+var state = { tab: 'status', logName: 'server.log', logLines: 8, logOffset: 0, timer: null, logTimer: null, confTruncated: false };
 
 function q(s) { return "'" + String(s == null ? '' : s).replace(/'/g, '') + "'"; }
 
@@ -1238,13 +1235,30 @@ function testConf(btn) {
 }
 
 /* ---------- 日志 ---------- */
-function loadLog() {
+var LOG_PAGE = 3;
+function loadLog(reset) {
+  // 日志走 exec，但后端返回纯文本（不 base64）——base64 回包会让 SukiSU 的
+  // WebView 崩 renderer，纯文本不会。
   if (!MODDIR) return Promise.resolve();
   var box = document.getElementById('logBox');
-  return shell('tail', [q(state.logName), String(state.logLines)], true).then(function (out) {
-    box.textContent = asText(out) || '（日志为空）';
+  var off = reset ? 0 : (state.logOffset || 0);
+  return shell('tail', [q(state.logName), String(LOG_PAGE), String(off)], true).then(function (out) {
+    var text = String(out || '');
+    var rows = text.split('\n').filter(function (x) { return x.trim() !== ''; });
+    if (reset) {
+      box.textContent = rows.length ? rows.join('\n') : '（日志为空）';
+      state.logOffset = LOG_PAGE;
+      box.scrollTop = box.scrollHeight;
+    } else {
+      if (!rows.length) { toast('没有更早的日志了'); return; }
+      var cur = box.textContent === '（日志为空）' ? '' : box.textContent;
+      box.textContent = rows.join('\n') + (cur ? '\n' + cur : '');
+      box.scrollTop = 0;
+      state.logOffset = off + LOG_PAGE;
+    }
   }).catch(function (e) {
-    box.textContent = '读取失败：' + e.message;
+    if (reset) box.textContent = '读取失败：' + e.message;
+    else toast(e.message, true);
   });
 }
 
@@ -1982,8 +1996,7 @@ function startTimers() {
     if (state.tab === 'status' && MODDIR && document.visibilityState === 'visible') refreshStatus();
   }, 5000);
   state.logTimer = setInterval(function () {
-    if (document.getElementById('autoLog').checked && state.tab === 'logs' && MODDIR &&
-        !busy() && document.visibilityState === 'visible') loadLog();
+    if (document.getElementById('autoLog').checked && state.tab === 'logs' && MODDIR) loadLog(true);
   }, 5000);
 }
 
@@ -2071,7 +2084,7 @@ Array.prototype.forEach.call(document.querySelectorAll('#logSeg button'), functi
     Array.prototype.forEach.call(document.querySelectorAll('#logSeg button'), function (x) { x.classList.remove('on'); });
     b.classList.add('on');
     state.logName = b.dataset.log;
-    loadLog();
+    loadLog(true);
   });
 });
 Array.prototype.forEach.call(document.querySelectorAll('#lineSeg button'), function (b) {
@@ -2082,7 +2095,28 @@ Array.prototype.forEach.call(document.querySelectorAll('#lineSeg button'), funct
     loadLog();
   });
 });
-document.getElementById('btnRefreshLog').onclick = function () { loadLog(); };
+document.getElementById('btnRefreshLog').onclick = function () {
+  var b = this;
+  setBusy(b, true);
+  setTimeout(function () {
+    loadLog(true).then(function () { setBusy(b, false); }, function () { setBusy(b, false); });
+  }, 50);
+};
+document.getElementById('btnMoreLog').onclick = function () { loadLog(false); };
+var autoLogEl = document.getElementById('autoLog');
+try {
+  if (autoLogEl && localStorage.getItem('autoLog') === '1') autoLogEl.checked = true;
+  var sw0 = autoLogEl && autoLogEl.parentNode.querySelector('i');
+  if (sw0) sw0.style.background = autoLogEl.checked ? 'var(--accent)' : '#c7ced9';
+} catch (e) {}
+if (autoLogEl) autoLogEl.addEventListener('change', function () {
+  try { localStorage.setItem('autoLog', autoLogEl.checked ? '1' : '0'); } catch (e) {}
+  try {
+    var sw = autoLogEl.parentNode.querySelector('i');
+    if (sw) sw.style.background = autoLogEl.checked ? 'var(--accent)' : '#c7ced9';
+  } catch (e) {}
+  setTimeout(function () { if (autoLogEl.checked) loadLog(true); }, 50);
+});
 
 /* ---------- 规则页绑定 ---------- */
 document.getElementById('btnRuleAdd').onclick = function () { openRuleDlg('add'); };

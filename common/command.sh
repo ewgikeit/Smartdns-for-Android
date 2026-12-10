@@ -1054,7 +1054,12 @@ iptrules_accept() {
 
 	# 放行名单：uid 0（netd/内核，二者同 UID，见 C6）+ shell + 用户指定的应用
 	list='1001'
-	[ "$allow_root" = 'yes' ] && list="0 $list"
+	if [ "${HIJACK_ALL:-no}" = 'yes' ]; then
+		# 全拦模式：不放行 radio/netd，让系统 DNS 也进 smartdns
+		list=''
+	else
+		[ "$allow_root" = 'yes' ] && list="0 $list"
+	fi
 	for uid in $list $PKG
 	do
 		# 包名转换UID。不能把包名直接丢给 grep：包名里的 `.` 会被当正则
