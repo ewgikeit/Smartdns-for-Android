@@ -1146,7 +1146,16 @@ rules_diag_domain() {
 		}' "$conf" 2>/dev/null | tr '\n' ',' | sed 's/,$//')
 
 	t0=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
-	res=$(timeout 6 nslookup "$d" 127.0.0.1 2>/dev/null)
+	# nslookup 不是所有 ROM 都有，退回 busybox（KernelSU/Magisk 一般自带）
+	if command -v nslookup >/dev/null 2>&1; then
+		res=$(timeout 6 nslookup "$d" 127.0.0.1 2>/dev/null)
+	elif [ -x /data/adb/ksu/bin/busybox ]; then
+		res=$(timeout 6 /data/adb/ksu/bin/busybox nslookup "$d" 127.0.0.1 2>/dev/null)
+	elif command -v busybox >/dev/null 2>&1; then
+		res=$(timeout 6 busybox nslookup "$d" 127.0.0.1 2>/dev/null)
+	else
+		res=''
+	fi
 	t1=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
 	ms=$(awk -v a="${t0:-0}" -v b="${t1:-0}" 'BEGIN { printf "%d", (b - a) * 1000 }' 2>/dev/null)
 	# nslookup 自身的启动/重试开销能到 1-2 秒，不能代表内核耗时。

@@ -365,6 +365,10 @@ pre.log:empty::before{content:'（暂无内容）';color:var(--dim)}
         <label class="switch"><input type="checkbox" id="pData"><i></i></label>
       </div>
       <div class="field">
+        <div class="label"><div class="t">全拦系统 DNS</div><div class="h">打开后系统（netd）的 DNS 查询也强制走 SmartDNS；关闭时放行系统 DNS</div></div>
+        <label class="switch"><input type="checkbox" id="pHijackAll"><i></i></label>
+      </div>
+      <div class="field">
         <div class="label"><div class="t">封锁本机 IPv6 的 53 端口</div><div class="h">内核不支持 ip6tables NAT 时建议开启</div></div>
         <label class="switch"><input type="checkbox" id="pIp6"><i></i></label>
       </div>
@@ -490,7 +494,7 @@ pre.log:empty::before{content:'（暂无内容）';color:var(--dim)}
     <div class="card">
       <h2>日志</h2>
       <div class="desc">日志由内核按配置生成：服务日志需要 <code>log-file</code>，审计日志需要 <code>audit-enable yes</code>。服务起不来时先看「内核输出」。</div>
-      <div class="desc" id="buildMark" style="opacity:.6;font-size:12px">日志按 3 行分页读取，点「更多」往前翻</div>
+      <div class="desc" id="buildMark" style="opacity:.6;font-size:12px">日志按 50 行分页读取，点「更多」往前翻</div>
       <div class="seg" id="logSeg">
         <button class="on" data-log="server.log">服务日志</button>
         <button data-log="audit.log">审计日志</button>
@@ -505,6 +509,11 @@ pre.log:empty::before{content:'（暂无内容）';color:var(--dim)}
           <span class="note">自动刷新</span>
           <label class="switch sm"><input type="checkbox" id="autoLog"><i></i></label>
         </span>
+      </div>
+      <div class="actions logbar">
+        <input type="text" id="logSearch" spellcheck="false" autocomplete="off">
+        <button class="btn sm" id="btnLogSearch">搜索</button>
+        <button class="btn sm" id="btnLogReset">重置</button>
       </div>
       <pre class="log" id="logBox"></pre>
     </div>
@@ -1077,6 +1086,7 @@ function fillParams() {
     document.getElementById('pTun').checked = c.TUN === 'yes';
     document.getElementById('pWlan').checked = c.WLAN === 'yes';
     document.getElementById('pData').checked = c.DATA === 'yes';
+    document.getElementById('pHijackAll').checked = c.HIJACK_ALL === 'yes';
     document.getElementById('pIp6').checked = c.IP6T_BLOCK === 'yes';
     document.getElementById('pLog').checked = c.log === 'yes';
     document.getElementById('pLang').value = c.language || 'zh-CN';
@@ -1097,6 +1107,7 @@ function saveParams(btn) {
     q('TUN=' + (document.getElementById('pTun').checked ? 'yes' : 'no')),
     q('WLAN=' + (document.getElementById('pWlan').checked ? 'yes' : 'no')),
     q('DATA=' + (document.getElementById('pData').checked ? 'yes' : 'no')),
+    q('HIJACK_ALL=' + (document.getElementById('pHijackAll').checked ? 'yes' : 'no')),
     q('IP6T_BLOCK=' + (document.getElementById('pIp6').checked ? 'yes' : 'no')),
     q('log=' + (document.getElementById('pLog').checked ? 'yes' : 'no')),
     q('language=' + document.getElementById('pLang').value),
@@ -1108,6 +1119,14 @@ function saveParams(btn) {
     return ask('需要重启', '运行参数已写入 script_conf.sh，是否立即重启服务使其生效？', '立即重启');
   }).then(function (yes) {
     if (yes) return doCtl('restart');
+  }).then(function () {
+    // 开了全拦就自检一次：发随机查询，看 smartdns 日志有没有收到
+    if (!document.getElementById('pHijackAll').checked) return;
+    return shell('dnstest').then(function (out) {
+      var r = parseKV(out);
+      if (r.hijack === 'yes') toast('已拦截系统 DNS ✓');
+      else toast('未拦截：系统 DNS 没有进入 SmartDNS（可能被内核绕过）', true);
+    });
   }).catch(function (e) {
     toast(e.message, true);
   }).then(function () {
@@ -1235,30 +1254,56 @@ function testConf(btn) {
 }
 
 /* ---------- 日志 ---------- */
-var LOG_PAGE = 3;
+var LOG_PAGE = 50;
 function loadLog(reset) {
-  // 日志走 exec，但后端返回纯文本（不 base64）——base64 回包会让 SukiSU 的
-  // WebView 崩 renderer，纯文本不会。
-  if (!MODDIR) return Promise.resolve();
+  // 学 CertBridge：fetch 静态日志文件（看门狗同步到 webroot），
+  // 50 行分段渲染，避免大段文本压崩 SukiSU WebView。
   var box = document.getElementById('logBox');
-  var off = reset ? 0 : (state.logOffset || 0);
-  return shell('tail', [q(state.logName), String(LOG_PAGE), String(off)], true).then(function (out) {
-    var text = String(out || '');
-    var rows = text.split('\n').filter(function (x) { return x.trim() !== ''; });
+  var name = String(state.logName || 'server.log').replace('.log', '');
+  var url = './log_' + name + '.txt?t=' + Date.now();
+  var q = String(state.logQuery || '').trim();
+  return fetch(url, { cache: 'no-store' }).then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.text();
+  }).then(function (t) {
+    var lines = String(t || '').split('\n').filter(function (x) { return x.trim() !== ''; });
+    var matched = q ? lines.filter(function (x) {
+      return x.toLowerCase().indexOf(q.toLowerCase()) >= 0;
+    }) : lines;
+    if (reset) { state.logOffset = 0; box.textContent = ''; }
+    var total = matched.length;
+    var end = Math.max(0, total - (state.logOffset || 0));
+    var start = Math.max(0, end - LOG_PAGE);
+    var chunk = matched.slice(start, end);
+    if (!chunk.length) {
+      if (!reset) toast('没有更多了');
+      else box.textContent = q ? '（没有匹配「' + q + '」的日志）' : '（日志为空）';
+      return;
+    }
     if (reset) {
-      box.textContent = rows.length ? rows.join('\n') : '（日志为空）';
-      state.logOffset = LOG_PAGE;
+      box.textContent = chunk.join('\n');
       box.scrollTop = box.scrollHeight;
     } else {
-      if (!rows.length) { toast('没有更早的日志了'); return; }
-      var cur = box.textContent === '（日志为空）' ? '' : box.textContent;
-      box.textContent = rows.join('\n') + (cur ? '\n' + cur : '');
+      box.textContent = chunk.join('\n') + '\n' + box.textContent;
       box.scrollTop = 0;
-      state.logOffset = off + LOG_PAGE;
     }
-  }).catch(function (e) {
-    if (reset) box.textContent = '读取失败：' + e.message;
-    else toast(e.message, true);
+    state.logOffset = (state.logOffset || 0) + chunk.length;
+  }).catch(function () {
+    // fetch 不可用时退回 exec（每次 3 行，小块回传）
+    return shell('tail', [q(state.logName), '3', String(reset ? 0 : (state.logOffset || 0))], true).then(function (out) {
+      var text = String(out || '');
+      var rows = text.split('\n').filter(function (x) { return x.trim() !== ''; });
+      if (reset) {
+        box.textContent = rows.length ? rows.join('\n') : '（日志为空）';
+        state.logOffset = rows.length;
+      } else if (rows.length) {
+        box.textContent = rows.join('\n') + '\n' + box.textContent;
+        state.logOffset = (state.logOffset || 0) + rows.length;
+      }
+    }).catch(function (e) {
+      if (reset) box.textContent = '读取失败：' + e.message;
+      else toast(e.message, true);
+    });
   });
 }
 
@@ -2103,6 +2148,18 @@ document.getElementById('btnRefreshLog').onclick = function () {
   }, 50);
 };
 document.getElementById('btnMoreLog').onclick = function () { loadLog(false); };
+document.getElementById('btnLogSearch').onclick = function () {
+  state.logQuery = document.getElementById('logSearch').value.trim();
+  loadLog(true);
+};
+document.getElementById('btnLogReset').onclick = function () {
+  document.getElementById('logSearch').value = '';
+  state.logQuery = '';
+  loadLog(true);
+};
+document.getElementById('logSearch').addEventListener('keydown', function (e) {
+  if (e.key === 'Enter') { e.preventDefault(); document.getElementById('btnLogSearch').click(); }
+});
 var autoLogEl = document.getElementById('autoLog');
 try {
   if (autoLogEl && localStorage.getItem('autoLog') === '1') autoLogEl.checked = true;

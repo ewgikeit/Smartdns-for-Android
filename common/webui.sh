@@ -276,7 +276,7 @@ set_one() {
 				*) err "工作模式无效: $val" ;;
 			esac
 			;;
-		TUN|WLAN|DATA|IP6T_BLOCK|log)
+		TUN|WLAN|DATA|IP6T_BLOCK|log|HIJACK_ALL)
 			case "$val" in
 				yes|no) ;;
 				*) err "开关项只能是 yes/no: $key=$val" ;;
@@ -400,6 +400,18 @@ do_cat() {
 	else
 		echo 'truncated=0'
 		$B64 < "$f" 2>/dev/null
+	fi
+	return 0
+}
+
+# 全拦自检：发一个随机查询，看 smartdns 日志里有没有收到
+do_dnstest() {
+	local R="dt$(date +%s).baidu.com"
+	ping -c 1 -W 2 "$R" >/dev/null 2>&1
+	if tail -n 300 "$LOG_DIR/smartdns.log" 2>/dev/null | grep -q "$R"; then
+		echo "hijack=yes"
+	else
+		echo "hijack=no"
 	fi
 	return 0
 }
@@ -888,6 +900,7 @@ case "$action" in
 	ctl)      do_ctl "$@" ;;
 	cat)      do_cat "$@" ;;
 	tail)     do_tail "$@" ;;
+	dnstest) do_dnstest ;;
 	put)      do_put "$@" ;;
 	restore)  do_restore ;;
 	factory)  do_factory ;;

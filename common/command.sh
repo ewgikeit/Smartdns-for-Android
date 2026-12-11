@@ -1469,6 +1469,18 @@ watch_singleton() {
 	return 0
 }
 
+# 把日志尾巴同步到 webroot，供 WebUI 用 fetch 读取（CertBridge 同款方案）
+push_logs() {
+	local w="$MODDIR/webroot"
+	[ -d "$w" ] || return 0
+	tail -n 300 "$LOG_DIR/smartdns.log" 2>/dev/null > "$w/log_server.txt" 2>/dev/null
+	tail -n 300 "$LOG_DIR/smartdns-audit.log" 2>/dev/null > "$w/log_audit.txt" 2>/dev/null
+	tail -n 300 "$LOG_DIR/core.log" 2>/dev/null > "$w/log_core.txt" 2>/dev/null
+	tail -n 300 "$MODDIR/script.log" 2>/dev/null > "$w/log_script.txt" 2>/dev/null
+	tail -n 300 "$MODDIR/boot.log" 2>/dev/null > "$w/log_boot.txt" 2>/dev/null
+	return 0
+}
+
 watch_loop() {
 	local rc2 out first=20 fail=0 gap dead=0 rtick=0
 	# 常驻进程里绝不能留着 -e / -x：log=yes 时 main 会开 set -ex，
@@ -1482,6 +1494,7 @@ watch_loop() {
 		[ "$fail" -ge 3 ] && gap=300
 		sleep "$gap"
 		first=30
+		push_logs
 		[ -f "$STOP_FLAG" ] && { fail=0; dead=0; continue; }
 
 		# 内核活着：只补防火墙规则，绝不重启进程。
