@@ -186,6 +186,7 @@ do_conf() {
 	echo "DATA=$DATA"
 	echo "PKG=$PKG"
 	echo "IP6T_BLOCK=$IP6T_BLOCK"
+	echo "HIJACK_ALL=$HIJACK_ALL"
 	return 0
 }
 
